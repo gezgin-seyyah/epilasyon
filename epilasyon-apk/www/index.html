@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Epilasyon Takip</title><link rel="icon" href="data:,">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#faf5f7;--card:#fff;--tx:#2a1f26;--mu:#7a6a73;--ac:#b0356b;--bd:#e6d8df;--rd:#c0392b}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#181216;--card:#251c22;--tx:#f4eaf0;--mu:#a8959f;--ac:#e0709f;--bd:#3a2d35;--rd:#ff7b6b}}
+*{box-sizing:border-box}html,body{margin:0}body{background:var(--bg);color:var(--tx);font:16px system-ui,sans-serif;padding:12px;max-width:640px;margin:auto}
+h2{margin:8px 0}.c{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin:8px 0}
+input,select,textarea{width:100%;padding:10px;margin:4px 0 8px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit}
+button{background:var(--ac);color:#fff;border:0;border-radius:8px;padding:10px 14px;font:inherit;margin:3px 3px 3px 0}
+button.g{background:none;color:var(--ac);border:1px solid var(--ac)}button.r{background:var(--rd)}
+.row{display:flex;gap:8px}.row>*{flex:1}.mu{color:var(--mu);font-size:14px}.b{font-weight:700}
+.top{display:flex;flex-wrap:wrap;gap:4px;justify-content:space-between;align-items:center}.top>div{display:flex;flex-wrap:wrap}
+#m{position:fixed;inset:0;background:#0008;display:none;align-items:flex-end;justify-content:center;z-index:9}
+#m>div{background:var(--bg);width:100%;max-width:640px;max-height:90%;overflow:auto;padding:14px;border-radius:16px 16px 0 0}
+#pr{display:none}@media print{body>*:not(#pr){display:none!important}#pr{display:block}#pr img{width:100%}}
+</style></head><body>
+<div id="app"></div><div id="m"><div id="mc"></div></div><div id="pr"></div><style id="pg"></style>
+<script src="jspdf.umd.min.js"></script>
+<script>
+const ADMIN_H='856354900bb30926b129e23677e4cb19e770e15fd5a26ba9a1c790d70575ebb5';
+const $=s=>document.querySelector(s),g=id=>document.getElementById(id).value.trim();
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=n=>(+n||0).toLocaleString('tr-TR')+' ₺',dt=d=>d?d.split('-').reverse().join('.'):'-',today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+async function H(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+const PAPERS=[{n:'Termal 58 mm',w:58,h:0},{n:'Termal 80 mm',w:80,h:0},{n:'A4',w:210,h:297},{n:'A5',w:148,h:210},{n:'Termal 57 mm',w:57,h:0},{n:'Termal 72 mm',w:72,h:0},{n:'Termal 76 mm',w:76,h:0},{n:'Termal 112 mm',w:112,h:0},{n:'A3',w:297,h:420},{n:'A6',w:105,h:148},{n:'B5',w:176,h:250},{n:'Letter',w:216,h:279},{n:'Legal',w:216,h:356},{n:'Etiket 100x150 mm',w:100,h:150},{n:'Etiket 60x40 mm',w:60,h:40}];
+const mergePapers=()=>{DB.set.papers=DB.set.papers||[];PAPERS.forEach(p=>{if(!DB.set.papers.some(x=>x.n==p.n))DB.set.papers.push({...p})})};
+let DB={users:[],cust:[],set:{biz:'',holder:'',iban:'',papers:PAPERS,paper:0}};
+try{const x=localStorage.getItem('epi1');if(x)DB=JSON.parse(x)}catch(e){}
+const migrate=()=>DB.cust.forEach(c=>{if(!c.phones)c.phones=c.phone?[c.phone]:[];c.note=c.note||''});migrate();
+mergePapers();
+const save=()=>{try{localStorage.setItem('epi1',JSON.stringify(DB))}catch(e){}};
+let S=null,V={p:'home'};
+const modal=h=>{$('#mc').innerHTML=h;$('#m').style.display='flex'},close=()=>{$('#m').style.display='none'};
+document.close=close;window.alert=m=>modal('<p>'+esc(m)+'</p><button onclick="close()">Tamam</button>');
+const bal=c=>c.s.reduce((a,x)=>a+(+x.fee||0),0)-c.pay.reduce((a,x)=>a+(+x.amt||0),0);
+const last=c=>c.s.map(x=>x.d).sort().pop();
+
+function R(){const a=$('#app');
+if(!S&&!['setup','login','forgot'].includes(V.p)){V.p=DB.users.length?'login':'setup'}
+({setup,login,forgot,home,cust,settings,admin,appts})[V.p]();}
+const go=(p,id)=>{V={p,id};R();scrollTo(0,0)};
+
+function setup(){$('#app').innerHTML=`<h2>İlk kurulum</h2><div class="c"><p class="mu">Bu telefon için hesap oluşturun.</p>
+<input id="u" placeholder="Kullanıcı adı"><input id="p" type="password" placeholder="Şifre">
+<input id="h" placeholder="Şifre hatırlatma (şifre sıfırlarken bunu yazacaksınız)"><button onclick="mk()">Hesap oluştur</button><button class="g" onclick="go('login')">Sahip girişi</button><button class="g" onclick="restoreM()">Yedekten yükle</button></div>`}
+async function mk(){const u=g('u'),p=g('p'),h=g('h');if(!u||p.length<4||!h)return alert('Tüm alanları doldurun (şifre en az 4 karakter).');
+if(u.toLowerCase()=='administrator')return alert('Bu kullanıcı adı kullanılamaz.');
+DB.users.push({u,p:await H(p),h:await H(h.toLowerCase())});save();S={u};go('home')}
+function login(){$('#app').innerHTML=`<h2>Giriş</h2><div class="c"><input id="u" placeholder="Kullanıcı adı" autocapitalize="off"><input id="p" type="password" placeholder="Şifre">
+<button onclick="doLogin()">Giriş yap</button><button class="g" onclick="go('forgot')">Şifremi unuttum</button><button class="g" onclick="go('setup')" ${DB.users.length?'hidden':''}>Hesap oluştur</button></div>`}
+async function doLogin(){const u=g('u'),p=await H(g('p'));
+if(u.toLowerCase()=='administrator'){if(p!=ADMIN_H)return alert('Şifre yanlış.');S={u:'administrator',admin:1};return go('home')}
+const x=DB.users.find(x=>x.u==u);if(!x)return alert('Kullanıcı bulunamadı.');if(x.p!=p)return alert('Şifre yanlış.');S={u};go('home')}
+function forgot(){$('#app').innerHTML=`<h2>Şifre sıfırlama</h2><div class="c"><input id="u" placeholder="Kullanıcı adı"><input id="h" placeholder="Şifre hatırlatma metni"><input id="p" type="password" placeholder="Yeni şifre">
+<button onclick="reset()">Sıfırla</button><button class="g" onclick="go('login')">Geri</button></div>`}
+async function reset(){const x=DB.users.find(x=>x.u==g('u'));if(!x||x.h!=await H(g('h').toLowerCase()))return alert('Bilgiler eşleşmedi.');
+if(g('p').length<4)return alert('Şifre en az 4 karakter.');x.p=await H(g('p'));save();alert('Şifre güncellendi.');go('login')}
+const out=()=>{S=null;go('login')};
+
+function home(){const q=(V.q||'').toLowerCase();const l=DB.cust.filter(c=>c.name.toLowerCase().includes(q)||(c.phones||[]).some(p=>p.includes(q))).sort((a,b)=>(last(b)||'').localeCompare(last(a)||''));
+const owed=DB.cust.reduce((a,c)=>a+Math.max(0,bal(c)),0);
+$('#app').innerHTML=`<div class="top"><h2>Müşteriler</h2><div>${S.admin?'<button class="g" onclick="go(\'admin\')">Sahip</button>':''}<button class="g" onclick="go('appts')">Randevular</button><button class="g" onclick="go('settings')">Ayarlar</button><button class="g" onclick="out()">Çıkış</button></div></div>
+${remBanner()}<div class="c"><span class="mu">Toplam alacak</span><div class="b" style="font-size:22px">${fmt(owed)}</div></div>
+<input id="q" placeholder="Ara: isim veya telefon" value="${esc(V.q||'')}" oninput="V.q=this.value;home();document.getElementById('q').focus()">
+<button onclick="newC()">+ Yeni müşteri</button>
+${l.map(c=>`<div class="c" onclick="go('cust','${c.id}')"><div class="b">${esc(c.name)}</div><div class="mu">${c.s.length} seans · Son: ${dt(last(c))}</div>${bal(c)>0?`<div style="color:var(--rd)">Borç: ${fmt(bal(c))}</div>`:''}</div>`).join('')||'<p class="mu">Kayıt yok.</p>'}`}
+function newC(){modal(`<h3>Yeni müşteri</h3><input id="n" placeholder="Ad soyad (zorunlu)"><select id="sx"><option value="">Cinsiyet</option><option>Kadın</option><option>Erkek</option></select><input id="t" type="tel" inputmode="numeric" placeholder="0(555) 555 55 55" oninput="this.value=fphone(this.value)"><textarea id="nt" rows="3" placeholder="Not (isteğe bağlı)"></textarea>
+<button onclick="addC()">Kaydet</button><button class="g" onclick="close()">İptal</button>`)}
+function addC(){if(!g('n'))return alert('Ad soyad zorunludur.');DB.cust.push({id:'c'+Date.now(),name:g('n'),phones:g('t')?[g('t')]:[],note:g('nt'),sex:g('sx'),skin:'',hair:'',def:{fl:'',pw:'',hz:'',sp:'',co:''},s:[],pay:[]});save();close();home()}
+
+const F=(id,l,v,t)=>`<label class="mu">${l}</label><input id="${id}" ${t||''} value="${esc(v)}">`;
+function cust(){const c=DB.cust.find(x=>x.id==V.id),d=c.def,b=bal(c);
+$('#app').innerHTML=`<div class="top"><button class="g" onclick="go('home')">← Geri</button><button class="r" onclick="delC()">Sil</button></div>
+<h2>${esc(c.name)}</h2><div class="mu">${c.sex?esc(c.sex)+' · ':''}${esc(c.phones.join(' / '))} · ${c.s.length} seans · Son geliş: ${dt(last(c))}</div>${c.note?`<div class="c" style="white-space:pre-wrap">${esc(c.note)}</div>`:''}<button class="g" onclick="editM()">Bilgileri düzenle</button><button class="g" onclick="apM()">+ Randevu</button>${apList(c)}
+<div class="c"><div class="mu">Kalan borç</div><div class="b" style="font-size:22px;color:${b>0?'var(--rd)':'inherit'}">${fmt(b)}</div>
+<button onclick="payM()">Ödeme al</button></div>
+<div class="c"><div class="b">Cihaz ayarları (Umex Plus)</div>
+<div class="row">${sel('sk','Cilt tipi','skin',c.skin)}${sel('hr','Kıl tipi','hair',c.hair)}</div>
+<div class="row">${sel('md','Mod','mode',d.md)}${sel('fl','Enerji (J/cm²)','fl',d.fl)}</div><div class="row">${sel('pw','Darbe (ms)','pw',d.pw)}${F('hz','Frekans (Hz)',d.hz)}</div>
+<div class="row">${sel('sp','Başlık tipi','sp',d.sp)}${sel('co','Soğutma/buz','co',d.co)}</div>
+<button onclick="saveDef()">Ayarları kaydet</button></div>
+<button onclick="sessM()">+ Seans ekle</button><button class="g" onclick="shareM('kayit')">Kayıt gönder</button><button class="g" onclick="shareM('borc')">Borç bilgisi gönder</button><button class="g" onclick="printDoc('kayit')">Yazdır</button>
+${c.s.slice().sort((a,b)=>b.d.localeCompare(a.d)).map(x=>`<div class="c"><div class="b">${dt(x.d)} · ${esc(x.r)}</div><div class="mu">${x.md?esc(x.md)+' · ':''}${esc(x.fl)} J/cm² · ${esc(x.pw)} ms · ${esc(x.hz)} Hz · ${esc(x.sp)} · ${esc(x.co)}</div><div>${fmt(x.fee)}</div></div>`).join('')}
+${c.pay.length?'<h3>Ödemeler</h3>':''}${c.pay.slice().reverse().map(x=>`<div class="c">${dt(x.d)} · ${fmt(x.amt)}</div>`).join('')}`}
+function saveDef(){const c=DB.cust.find(x=>x.id==V.id);c.skin=g('sk');c.hair=g('hr');c.def={md:g('md'),fl:g('fl'),pw:g('pw'),hz:g('hz'),sp:g('sp'),co:g('co')};save();alert('Kaydedildi.')}
+function delC(){modal('<h3>Müşteri silinsin mi?</h3><button class="r" onclick="delC2()">Evet, sil</button><button class="g" onclick="close()">Vazgeç</button>')}
+function delC2(){DB.cust=DB.cust.filter(x=>x.id!=V.id);save();close();go('home')}
+function sessM(){const d=DB.cust.find(x=>x.id==V.id).def;modal(`<h3>Yeni seans</h3>${F('sd','Tarih',today(),'type=date')}${sel('sr','Bölge','reg',d.rg)}
+<div class="row">${sel('s0','Mod','mode',d.md)}${sel('s1','Enerji','fl',d.fl)}</div><div class="row">${sel('s2','Darbe ms','pw',d.pw)}${F('s3','Hz',d.hz)}</div><div class="row">${sel('s4','Başlık tipi','sp',d.sp)}${sel('s5','Soğutma','co',d.co)}</div>${F('sf','Ücret (₺)','','inputmode=decimal')}${F('so','Şimdi alınan ödeme (₺)','','inputmode=decimal')}
+<button onclick="addS()">Kaydet</button><button class="g" onclick="close()">İptal</button>`)}
+function addS(){const c=DB.cust.find(x=>x.id==V.id);c.s.push({d:g('sd'),r:g('sr'),md:g('s0'),fl:g('s1'),pw:g('s2'),hz:g('s3'),sp:g('s4'),co:g('s5'),fee:+g('sf')||0});
+if(+g('so'))c.pay.push({d:g('sd'),amt:+g('so')});save();close();cust()}
+function payM(){modal(`<h3>Ödeme</h3>${F('pa','Tutar (₺)','','inputmode=decimal')}${F('pd','Tarih',today(),'type=date')}<button onclick="addP()">Kaydet</button><button class="g" onclick="close()">İptal</button>`)}
+function addP(){if(!+g('pa'))return;DB.cust.find(x=>x.id==V.id).pay.push({d:g('pd'),amt:+g('pa')});save();close();cust()}
+
+function settings(){const s=DB.set;$('#app').innerHTML=`<div class="top"><button class="g" onclick="go('home')">← Geri</button></div><h2>Ayarlar</h2>
+<div class="c"><div class="b">Hesap bilgileri</div>${F('bz','İşletme adı',s.biz)}${F('ho','Ad soyad (hesap sahibi)',s.holder)}${F('ib','IBAN',s.iban)}</div>
+<div class="c"><div class="b">Yazdırma</div><label class="mu">Kağıt türü</label><select id="pp">${s.papers.map((p,i)=>`<option value="${i}" ${s.paper==i?'selected':''}>${esc(p.n)} (${p.w}×${p.h||'otomatik'} mm)</option>`).join('')}</select>
+<div class="b" style="margin-top:8px">Yeni kağıt ekle</div>${F('pn','Ad (ör. Termal 57 mm)','')}<div class="row">${F('pwd','Genişlik mm','','inputmode=decimal')}${F('phh','Yükseklik mm (0 = otomatik)','0','inputmode=decimal')}</div>
+<button class="g" onclick="addPaper()">Kağıt türünü kaydet</button></div><div class="c"><div class="b">Randevu hatırlatma</div><label class="mu"><input id="rm" type="checkbox" style="width:auto;margin:0 6px 0 0" ${(s.rem||{on:true}).on?'checked':''}>Yaklaşan randevuları ana ekranda hatırlat</label><label class="mu">Kaç gün öncesinden</label><select id="rd">${[['0','Sadece bugün'],['1','1 gün öncesi'],['2','2 gün öncesi'],['3','3 gün öncesi'],['7','7 gün öncesi']].map(([v,t])=>`<option value="${v}" ${((s.rem||{}).days??'1')==v?'selected':''}>${t}</option>`).join('')}</select></div><div class="c"><div class="b">Cihaz seçenekleri</div><p class="mu">Cilt tipi, kıl tipi, mod, enerji gibi listeleri cihaz ekranınıza göre düzenleyin.</p><button onclick="optM()">Seçenekleri düzenle</button></div><div class="c"><div class="b">Veri yedeği</div><p class="mu">Program silinip yeniden kurulursa kayıtları buradan geri yükleyin.</p><button onclick="backupM()">Yedek al</button><button class="g" onclick="restoreM()">Yedekten yükle</button></div><button onclick="saveSet()">Kaydet</button>`}
+function saveSet(){const s=DB.set;s.biz=g('bz');s.holder=g('ho');s.iban=g('ib');s.paper=+g('pp');s.rem={on:document.getElementById('rm').checked,days:g('rd')};save();alert('Kaydedildi.')}
+function addPaper(){if(!g('pn')||!+g('pwd'))return;DB.set.papers.push({n:g('pn'),w:+g('pwd'),h:+g('phh')||0});DB.set.paper=DB.set.papers.length-1;save();settings()}
+
+function admin(){$('#app').innerHTML=`<div class="top"><h2>Sahip paneli</h2><div><button class="g" onclick="go('home')">Müşteriler</button><button class="g" onclick="out()">Çıkış</button></div></div>
+<div class="c mu">Kayıtlı müşteri: ${DB.cust.length}</div><button onclick="addUM()">+ Kullanıcı ekle</button><button class="g" onclick="backupM()">Yedek al</button><button class="g" onclick="restoreM()">Yedekten yükle</button><button class="r" onclick="wipeM()">Sistemi sıfırla</button>${DB.users.map((u,i)=>`<div class="c"><span class="b">${esc(u.u)}</span><br><button class="g" onclick="aReset(${i})">Şifreyi sıfırla</button><button class="r" onclick="aDel(${i})">Hesabı sil</button></div>`).join('')||'<p class="mu">Hesap yok.</p>'}`}
+function aReset(i){modal('<h3>Yeni şifre</h3><input id="np" placeholder="Yeni şifre"><button onclick="aReset2('+i+')">Kaydet</button><button class="g" onclick="close()">Vazgeç</button>')}
+async function aReset2(i){const p=g('np');if(p.length<4)return alert('Şifre en az 4 karakter.');DB.users[i].p=await H(p);save();alert('Şifre güncellendi.')}
+function aDel(i){modal('<h3>Hesap silinsin mi?</h3><button class="r" onclick="aDel2('+i+')">Evet, sil</button><button class="g" onclick="close()">Vazgeç</button>')}
+function aDel2(i){DB.users.splice(i,1);save();close();admin()}
+
+function docLines(c,t){const s=DB.set,L=[],P=(x,b,m)=>L.push([x,b,m]),b=bal(c);
+P(s.biz||'Güzellik Merkezi',1,1);P(t=='borc'?'BORÇ BİLGİSİ':'EPİLASYON KAYDI',1,1);P(dt(today()),0,1);P('-');
+P('Müşteri: '+c.name,1);if(c.phones.length)P('Tel: '+c.phones.join(', '));if(c.sex)P('Cinsiyet: '+c.sex);
+if(t=='kayit'){P('Seans sayısı: '+c.s.length);P('Son geliş: '+dt(last(c)));if(c.skin)P('Cilt tipi: '+c.skin);P('-');
+c.s.slice().sort((a,b)=>a.d.localeCompare(b.d)).forEach(x=>{P(dt(x.d)+' - '+x.r,1);P(`${x.md?x.md+' | ':''}${x.fl} J/cm² | ${x.pw} ms | ${x.hz} Hz | ${x.sp} | ${x.co}`);P('Ücret: '+fmt(x.fee))})}
+P('-');P('Toplam: '+fmt(c.s.reduce((a,x)=>a+x.fee,0)));P('Ödenen: '+fmt(c.pay.reduce((a,x)=>a+x.amt,0)));P('KALAN: '+fmt(b),1);
+if(s.iban){P('-');P('Hesap sahibi: '+s.holder);P('IBAN: '+s.iban,1)}return L}
+function draw(L){const p=DB.set.papers[DB.set.paper]||PAPERS[0],k=6,W=Math.round(p.w*k),fs=p.w<100?24:28,lh=fs*1.4,pad=16,cv=document.createElement('canvas');cv.width=W;let x=cv.getContext('2d'),R=[];
+x.font=fs+'px sans-serif';
+L.forEach(([t,b,m])=>{if(t=='-')return R.push(['-']);x.font=(b?'bold ':'')+fs+'px sans-serif';let ln='';t.split(' ').forEach(w=>{const n=ln?ln+' '+w:w;if(x.measureText(n).width>W-2*pad&&ln){R.push([ln,b,m]);ln=w}else ln=n});R.push([ln,b,m])});
+cv.height=Math.max(Math.round(R.length*lh+2*pad),Math.round((p.h||0)*k));x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,cv.height);x.fillStyle='#000';x.textBaseline='top';
+R.forEach((r,i)=>{const y=pad+i*lh;if(r[0]=='-'){x.fillRect(pad,y+lh/2,W-2*pad,2);return}x.font=(r[1]?'bold ':'')+fs+'px sans-serif';x.textAlign=r[2]?'center':'left';x.fillText(r[0],r[2]?W/2:pad,y)});
+return{cv,w:p.w,h:cv.height/k}}
+function printDoc(t){const c=DB.cust.find(x=>x.id==V.id),d=draw(docLines(c,t));$('#pr').innerHTML='';const im=new Image();im.src=d.cv.toDataURL();$('#pr').appendChild(im);
+$('#pg').textContent=`@page{size:${d.w}mm ${d.h}mm;margin:0}`;setTimeout(()=>print(),200)}
+function shareM(t){modal(`<h3>Nasıl gönderilsin?</h3><button onclick="doShare('${t}','img')">Resim</button><button onclick="doShare('${t}','pdf')">PDF</button><button class="g" onclick="close()">İptal</button>`)}
+async function doShare(t,f){close();const c=DB.cust.find(x=>x.id==V.id),d=draw(docLines(c,t));let blob,name=c.name.replace(/\s+/g,'_')+(t=='borc'?'_borc':'_kayit');
+if(f=='img'){blob=await new Promise(r=>d.cv.toBlob(r,'image/png'));name+='.png'}
+else{const pd=new jspdf.jsPDF({unit:'mm',format:[d.w,d.h]});pd.addImage(d.cv.toDataURL('image/jpeg',.92),'JPEG',0,0,d.w,d.h);blob=pd.output('blob');name+='.pdf'}
+const file=new File([blob],name,{type:blob.type});
+try{if(navigator.canShare&&navigator.canShare({files:[file]}))return await navigator.share({files:[file],title:name})}catch(e){if(e.name=='AbortError')return}
+const tx=docLines(c,t).map(l=>l[0]=='-'?'':l[0]).join('\n');open('https://wa.me/'+(c.phone||'').replace(/\D/g,'')+'?text='+encodeURIComponent(tx))}
+const NAT=()=>window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform();
+let LF=null;
+const waNum=p=>{p=(p||'').replace(/\D/g,'');if(p[0]=='0')p='90'+p.slice(1);else if(p.length==10)p='90'+p;return p};
+async function mkFile(c,t,f){const d=draw(docLines(c,t));let blob,name=c.name.replace(/\s+/g,'_')+(t=='borc'?'_borc':'_kayit');
+if(f=='img'){blob=await new Promise(r=>d.cv.toBlob(r,'image/png'));name+='.png'}
+else{const pd=new jspdf.jsPDF({unit:'mm',format:[d.w,d.h]});pd.addImage(d.cv.toDataURL('image/jpeg',.92),'JPEG',0,0,d.w,d.h);blob=pd.output('blob');name+='.pdf'}
+return{file:new File([blob],name,{type:blob.type}),blob,name,url:d.cv.toDataURL('image/png')}}
+async function nativeSend(file,blob){const b64=await new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result.split(',')[1]);f.readAsDataURL(blob)});const w=await Capacitor.Plugins.Filesystem.writeFile({path:file.name,data:b64,directory:'CACHE'});await Capacitor.Plugins.Share.share({title:file.name,files:[w.uri]})}
+async function sendFile(){const o=LF;try{if(NAT())return await nativeSend(o.file,o.blob);if(navigator.canShare&&navigator.canShare({files:[o.file]}))return await navigator.share({files:[o.file],title:o.name});throw 0}catch(e){if(e&&e.name=='AbortError')return;$('#sm').textContent='Dosya paylaşımı açılamadı ('+(e&&e.message?e.message:'desteklenmiyor')+'). '+(NAT()?'':'Bu web sürümünde dosya paylaşımı karşı tarafından engelleniyor. Resmi önizlemeye uzun basarak paylaşabilir ya da APK sürümünü kullanabilirsiniz.')}}
+async function doShare(t,f){close();const c=DB.cust.find(x=>x.id==V.id);try{LF=await mkFile(c,t,f)}catch(e){return alert('Dosya hazırlanamadı: '+(e.message||e))}
+const tx=docLines(c,t).map(l=>l[0]=='-'?'':l[0]).join(String.fromCharCode(10)),wa='https://wa.me/'+waNum(c.phone)+'?text='+encodeURIComponent(tx);
+modal(`<h3>${f=='img'?'Resim':'PDF'} hazır</h3><img src="${LF.url}" style="width:100%;max-height:40vh;object-fit:contain;border:1px solid var(--bd)"><p id="sm" class="mu"></p><button onclick="sendFile()">Gönder / Paylaş</button><button class="g" onclick="close()">Kapat</button>`)}
+{const _pd=printDoc;printDoc=function(t){if(NAT()){const c=DB.cust.find(x=>x.id==V.id),d=draw(docLines(c,t));$('#pr').innerHTML='';const im=new Image();im.src=d.cv.toDataURL();$('#pr').appendChild(im);setTimeout(()=>Capacitor.Plugins.PrintBridge.print({w:d.w,h:d.h}).catch(e=>alert('Yazdırma hatası: '+(e&&e.message||e))),300);return}_pd(t)}}
+const bk=()=>JSON.stringify({v:1,t:new Date().toISOString(),db:DB});
+function backupM(){modal(`<h3>Yedek al</h3><p class="mu">Yedeği WhatsApp, Drive veya e-posta ile kendinize gönderin. Program silinip kurulunca "Yedekten yükle" ile geri alın.</p><textarea id="bj" rows="5" readonly>${esc(bk())}</textarea><button onclick="shareBk()">Dosya olarak gönder</button><button class="g" onclick="copyBk()">Kopyala</button><button class="g" onclick="close()">Kapat</button><p id="sm" class="mu"></p>`)}
+async function shareBk(){const blob=new Blob([bk()],{type:'application/json'}),file=new File([blob],'epilasyon-yedek-'+today()+'.json',{type:'application/json'});try{if(NAT())return await nativeSend(file,blob);if(navigator.canShare&&navigator.canShare({files:[file]}))return await navigator.share({files:[file]});throw 0}catch(e){if(e&&e.name=='AbortError')return;copyBk()}}
+async function copyBk(){const t=$('#bj');t.select();try{await navigator.clipboard.writeText(t.value);$('#sm').textContent='Yedek metni kopyalandı. Bir yere yapıştırıp saklayın (kendinize mesaj veya not).'}catch(e){$('#sm').textContent='Metni elle seçip kopyalayın.'}}
+function restoreM(){modal(`<h3>Yedekten yükle</h3><p class="mu">Mevcut kayıtların yerine yedek konur.</p><input id="rf" type="file" accept=".json,application/json,text/plain"><p class="mu">veya yedek metnini yapıştırın:</p><textarea id="rt" rows="4"></textarea><button onclick="doRestore()">Yükle</button><button class="g" onclick="close()">İptal</button>`)}
+async function doRestore(){let txt=g('rt');const f=$('#rf').files[0];if(f)txt=await f.text();try{const o=JSON.parse(txt),d=o.db||o;if(!Array.isArray(d.cust)||!Array.isArray(d.users))throw 0;DB=d;DB.set={biz:'',holder:'',iban:'',paper:0,...(d.set||{})};mergePapers();migrate();save();close();S=null;go('login');alert('Yedek yüklendi. Giriş yapın.')}catch(e){alert('Yedek dosyası geçersiz.')}}
+function addUM(){modal(`<h3>Yeni kullanıcı</h3><input id="nu" placeholder="Kullanıcı adı"><input id="np2" placeholder="Şifre"><input id="nh" placeholder="Şifre hatırlatma"><button onclick="addU()">Ekle</button><button class="g" onclick="close()">İptal</button>`)}
+function wipeM(){modal(`<h3>Sistemi sıfırla</h3><p class="mu">Tüm müşteri, seans, borç kayıtları, hesaplar ve ayarlar bu telefondan silinir. Önce yedek almanız önerilir. Onay için SIFIRLA yazın.</p><input id="wc" placeholder="SIFIRLA"><button class="r" onclick="doWipe()">Her şeyi sil</button><button class="g" onclick="backupM()">Önce yedek al</button><button class="g" onclick="close()">Vazgeç</button>`)}
+function doWipe(){if(g('wc')!='SIFIRLA')return alert('Onay için SIFIRLA yazın.');DB={users:[],cust:[],set:{biz:'',holder:'',iban:'',papers:PAPERS.map(p=>({...p})),paper:0}};save();close();S=null;go('setup')}
+const OPT0={skin:['Tip I - Çok açık','Tip II - Açık','Tip III - Orta','Tip IV - Esmer','Tip V - Koyu','Tip VI - Çok koyu'],hair:['İnce - Açık','İnce - Koyu','Orta - Koyu','Kalın - Koyu','Kalın - Açık','Karışık'],mode:['HR','SHR','SR'],reg:['Yüz','Üst dudak','Çene','Boyun','Koltuk altı','Kol','Ön kol','Göğüs','Karın','Sırt','Bel','Genital','Bikini','Kalça','Bacak (tümü)','Bacak (alt)','Bacak (üst)','Ayak','El','Diğer'],fl:Array.from({length:56},(_,i)=>String(i+5)),pw:['10','15','20','25','30','40','50','60','80','100','150','200'],sp:['Buz başlık','Soğutmalı başlık'],co:['Kapalı','1','2','3','4','5']};
+const OPTN={skin:'Cilt tipi',hair:'Kıl tipi',mode:'Mod',reg:'Bölge',fl:'Enerji (J/cm²)',pw:'Darbe (ms)',sp:'Başlık tipi',co:'Soğutma'};
+const OPTS=()=>({...OPT0,...(DB.set.opts||{})});
+const sel=(id,l,k,v)=>{const L=OPTS()[k]||[];v=v||'';const a=v&&!L.includes(v)?[...L,v]:L;return `<div><label class="mu">${l}</label><select id="${id}"><option value="">Seçiniz</option>${a.map(x=>`<option ${x==v?'selected':''}>${esc(x)}</option>`).join('')}</select></div>`};
+let OK='skin';
+function optM(){modal(`<h3>Cihaz seçenekleri</h3><p class="mu">Cihaz ekranınızdaki seçenekleri her satıra bir tane yazın.</p><select id="ok" onchange="OK=this.value;optM()">${Object.keys(OPTN).map(k=>`<option value="${k}" ${k==OK?'selected':''}>${OPTN[k]}</option>`).join('')}</select><textarea id="ot" rows="10">${esc(OPTS()[OK].join(String.fromCharCode(10)))}</textarea><button onclick="saveOpt()">Kaydet</button><button class="g" onclick="resetOpt()">Varsayılana dön</button><button class="g" onclick="close()">Kapat</button>`)}
+function saveOpt(){DB.set.opts=DB.set.opts||{};DB.set.opts[OK]=document.getElementById('ot').value.split(String.fromCharCode(10)).map(x=>x.trim()).filter(Boolean);save();alert('Kaydedildi.')}
+function resetOpt(){if(DB.set.opts)delete DB.set.opts[OK];save();optM()}
+const fphone=v=>{let d=(v||'').replace(/\D/g,'');if(d.startsWith('90')&&d.length>=12)d=d.slice(2);if(d&&d[0]!='0')d='0'+d;d=d.slice(0,11);let r=d.slice(0,1);if(d.length>1)r+='('+d.slice(1,4);if(d.length>4)r+=') '+d.slice(4,7);if(d.length>7)r+=' '+d.slice(7,9);if(d.length>9)r+=' '+d.slice(9,11);return r};
+const AP=c=>c.ap||(c.ap=[]);
+const newId=()=>'a'+Date.now()+Math.random().toString(36).slice(2,6);
+const nowK=()=>today()+' '+new Date().toTimeString().slice(0,5);
+const apK=a=>a.d+' '+(a.t||'00:00');
+const er=m=>{const e=document.getElementById('er');if(e)e.textContent=m;else alert(m)};
+function apList(c){const l=AP(c).filter(a=>apK(a)>=nowK()).sort((a,b)=>apK(a).localeCompare(apK(b)));return l.length?`<div class="c"><div class="b">Yaklaşan randevu</div>${l.map(a=>`<div>${dt(a.d)} ${esc(a.t||'')} ${esc(a.note||'')}</div>`).join('')}</div>`:''}
+function remBanner(){const r=DB.set.rem||{on:true,days:1};if(!r.on)return'';const n=nowK(),lim=new Date(Date.now()-new Date().getTimezoneOffset()*60000+(+r.days||0)*864e5).toISOString().slice(0,10)+' 23:59',l=[];DB.cust.forEach(c=>AP(c).forEach(a=>{const k=apK(a);if(k>=n&&k<=lim)l.push({a,c})}));l.sort((x,y)=>apK(x.a).localeCompare(apK(y.a)));return l.length?`<div class="c" style="border-color:var(--ac)"><div class="b">⚠ Yaklaşan randevular (${l.length})</div>${l.map(x=>`<div onclick="go('cust','${x.c.id}')">${dt(x.a.d)} ${esc(x.a.t||'')} · ${esc(x.c.name)}</div>`).join('')}</div>`:''}
+function appts(){const all=[];DB.cust.forEach(c=>AP(c).forEach(a=>all.push({...a,c})));const n=nowK(),up=all.filter(a=>apK(a)>=n).sort((a,b)=>apK(a).localeCompare(apK(b))),pa=all.filter(a=>apK(a)<n).sort((a,b)=>apK(b).localeCompare(apK(a)));
+const row=a=>`<div class="c" onclick="go('cust','${a.c.id}')"><div class="b">${dt(a.d)} ${esc(a.t||'')} · ${esc(a.c.name)}</div><div class="mu">${esc(a.note||'')}</div><button class="r" onclick="event.stopPropagation();delAp('${a.c.id}','${a.id}')">Sil</button></div>`;
+$('#app').innerHTML=`<div class="top"><button class="g" onclick="go('home')">← Geri</button></div><h2>Randevular</h2><h3>Yaklaşan (${up.length})</h3>${up.map(row).join('')||'<p class="mu">Yok.</p>'}<h3>Geçmiş (${pa.length})</h3>${pa.map(row).join('')||'<p class="mu">Yok.</p>'}`}
+function delAp(cid,id){modal(`<h3>Randevu silinsin mi?</h3><button class="r" onclick="delAp2('${cid}','${id}')">Evet, sil</button><button class="g" onclick="close()">Vazgeç</button>`)}
+function delAp2(cid,id){const c=DB.cust.find(x=>x.id==cid);c.ap=AP(c).filter(a=>a.id!=id);save();close();R()}
+function apM(){modal(`<h3>Randevu ekle</h3><div class="row">${F('ad','Tarih','','type=date')}${F('at','Saat','10:00','type=time')}</div>${F('an','Not (isteğe bağlı)','')}<p id="er" style="color:var(--rd)"></p><button onclick="addAp()">Kaydet</button><button class="g" onclick="close()">İptal</button>`)}
+function addAp(){if(!g('ad'))return er('Randevu tarihini seçin.');AP(DB.cust.find(x=>x.id==V.id)).push({id:newId(),d:g('ad'),t:g('at'),note:g('an')});save();close();cust()}
+function rgChg(){const o=[...document.querySelectorAll('#rg input:checked')].some(x=>x.value=='Diğer');document.getElementById('rgo').style.display=o?'block':'none'}
+function sessM(){const d=DB.cust.find(x=>x.id==V.id).def,RL=OPTS().reg;
+modal(`<h3>Yeni seans</h3>${F('sd','Tarih',today(),'type=date')}<label class="mu">Bölge (en az bir seçim, birden fazla seçilebilir)</label><div id="rg">${RL.map(r=>`<label style="display:inline-block;margin:3px 6px 3px 0;padding:6px 10px;border:1px solid var(--bd);border-radius:16px"><input type="checkbox" style="width:auto;margin:0 4px 0 0;padding:0" value="${esc(r)}" onchange="rgChg()">${esc(r)}</label>`).join('')}</div><div id="rgo" style="display:none">${F('sro','Diğer bölge: ne yapıldı?','')}</div>
+<div class="row">${sel('s0','Mod','mode',d.md)}${sel('s1','Enerji','fl',d.fl)}</div><div class="row">${sel('s2','Darbe ms','pw',d.pw)}${F('s3','Hz',d.hz)}</div><div class="row">${sel('s4','Başlık tipi','sp',d.sp)}${sel('s5','Soğutma','co',d.co)}</div>${F('sf','Ücret (₺) - zorunlu','','inputmode=decimal')}${F('so','Şimdi alınan ödeme (₺)','','inputmode=decimal')}
+<div class="b">Sonraki randevu (isteğe bağlı)</div><div class="row">${F('ad','Tarih','','type=date')}${F('at','Saat','10:00','type=time')}</div><p id="er" style="color:var(--rd)"></p><button onclick="addS()">Kaydet</button><button class="g" onclick="close()">İptal</button>`)}
+function addS(){const c=DB.cust.find(x=>x.id==V.id),rs=[...document.querySelectorAll('#rg input:checked')].map(x=>x.value);
+if(!g('sd'))return er('Tarih seçin.');if(!rs.length)return er('En az bir bölge seçin.');if(rs.includes('Diğer')&&!g('sro'))return er('Diğer bölge için ne yapıldığını yazın.');
+if(g('sf')===''||isNaN(+g('sf')))return er('Ücret yazmadan kayıt yapılamaz.');
+c.s.push({d:g('sd'),r:rs.map(r=>r=='Diğer'?'Diğer: '+g('sro'):r).join(', '),md:g('s0'),fl:g('s1'),pw:g('s2'),hz:g('s3'),sp:g('s4'),co:g('s5'),fee:+g('sf')});
+if(+g('so'))c.pay.push({d:g('sd'),amt:+g('so')});if(g('ad'))AP(c).push({id:newId(),d:g('ad'),t:g('at'),note:'Seans'});save();close();cust()}
+let EP=[],EN='',ENO='',ES='';
+const syncE=()=>{EN=g('en');ES=g('es');ENO=document.getElementById('eno').value;EP=EP.map((_,i)=>document.getElementById('ep'+i).value.trim())};
+function editM(){const c=DB.cust.find(x=>x.id==V.id);EP=c.phones.map(fphone);if(!EP.length)EP=[''];EN=c.name;ENO=c.note||'';ES=c.sex||'';renderEdit()}
+function renderEdit(){modal(`<h3>Müşteri bilgileri</h3>${F('en','Ad soyad (zorunlu)',EN)}<label class="mu">Cinsiyet</label><select id="es"><option value="">Seçiniz</option>${['Kadın','Erkek'].map(x=>`<option ${x==ES?'selected':''}>${x}</option>`).join('')}</select><label class="mu">Telefonlar</label>${EP.map((p,i)=>`<div class="row"><input id="ep${i}" type="tel" inputmode="numeric" value="${esc(p)}" placeholder="0(555) 555 55 55" oninput="this.value=fphone(this.value)"><button class="g" style="flex:0" onclick="rmP(${i})">Sil</button></div>`).join('')}<button class="g" onclick="addP2()">+ Telefon ekle</button><label class="mu">Not</label><textarea id="eno" rows="4">${esc(ENO)}</textarea><button onclick="saveE()">Kaydet</button><button class="g" onclick="close()">İptal</button>`)}
+function addP2(){syncE();EP.push('');renderEdit()}
+function rmP(i){syncE();EP.splice(i,1);if(!EP.length)EP=[''];renderEdit()}
+function saveE(){syncE();if(!EN)return alert('Ad soyad boş olamaz.');const c=DB.cust.find(x=>x.id==V.id);c.name=EN;c.sex=ES;c.phones=EP.filter(Boolean);c.note=ENO;save();close();cust()}
+async function addU(){const u=g('nu'),p=g('np2'),h=g('nh');if(!u||p.length<4||!h)return alert('Tüm alanları doldurun (şifre en az 4 karakter).');if(u.toLowerCase()=='administrator'||DB.users.some(x=>x.u==u))return alert('Bu kullanıcı adı kullanılamaz.');DB.users.push({u,p:await H(p),h:await H(h.toLowerCase())});save();close();admin()}
+R();
+</script></body></html>

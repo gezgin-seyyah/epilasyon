@@ -1,0 +1,9 @@
+APK OLUSTURMA (bilgisayardan, 5 dakika)
+1) github.com'da ucretsiz hesap ac, "New repository" ile BOS bir depo olustur (Private secebilirsin).
+2) Depoda "uploading an existing file" de; bu zip'i ACIP icindeki TUM dosya ve klasorleri
+   (.github klasoru dahil) surukle-birak yukle. "Commit changes" de.
+   (.github gizli klasor gorunmuyorsa dosya gezgininde "gizli ogeleri goster" ac.)
+3) Depoda "Actions" sekmesine gir, "APK olustur" calismasini bekle (yaklasik 5-8 dk, yesil tik).
+4) Calismaya tikla, en altta "Artifacts" bolumunden epilasyon-takip-apk dosyasini indir, zip'i ac.
+5) app-debug.apk dosyasini telefona at, ac, "bilinmeyen kaynaktan kurulum" izni ver, kur.
+Hata olursa Actions sayfasindaki kirmizi adimin metnini bana gonder.
